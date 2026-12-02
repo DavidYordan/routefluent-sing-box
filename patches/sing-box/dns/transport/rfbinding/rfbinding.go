@@ -116,14 +116,8 @@ func (t *Transport) Start(stage adapter.StartStage) error {
 
 func (t *Transport) Close() error { return nil }
 
-func (t *Transport) Reset() {
-	t.access.RLock()
-	resolver := t.resolver
-	t.access.RUnlock()
-	if resolver != nil {
-		resolver.Reset()
-	}
-}
+// The router resets the registered resolver. This binding owns no connection.
+func (t *Transport) Reset() {}
 
 func (t *Transport) Environment() []string {
 	if t.bindingFile == "" {

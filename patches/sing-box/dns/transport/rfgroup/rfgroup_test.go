@@ -8,6 +8,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
 	boxdns "github.com/sagernet/sing-box/dns"
+	"github.com/sagernet/sing-box/dns/transport/rfbinding"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/service"
@@ -51,6 +52,7 @@ type fakeTransport struct {
 	boxdns.TransportAdapter
 	results []fakeResult
 	calls   int
+	resets  int
 }
 
 func newFakeTransport(transportType string, tag string, results ...fakeResult) *fakeTransport {
@@ -62,7 +64,7 @@ func newFakeTransport(transportType string, tag string, results ...fakeResult) *
 
 func (t *fakeTransport) Start(stage adapter.StartStage) error { return nil }
 func (t *fakeTransport) Close() error                         { return nil }
-func (t *fakeTransport) Reset()                               {}
+func (t *fakeTransport) Reset()                               { t.resets++ }
 func (t *fakeTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
 	t.calls++
 	if err := ctx.Err(); err != nil {
@@ -177,4 +179,34 @@ func TestGroupWithoutNativeStartCannotReturnEmptySuccess(t *testing.T) {
 	response, err := group.Exchange(context.Background(), question())
 	require.Nil(t, response)
 	require.ErrorContains(t, err, "no initialized primary")
+}
+
+func TestRouterResetReachesSharedDoHTransportOnlyOnce(t *testing.T) {
+	primary := newFakeTransport(C.DNSTypeHTTPS, "doh")
+	manager := &fakeManager{transports: map[string]adapter.DNSTransport{primary.Tag(): primary}}
+	ctx := service.ContextWithDefaultRegistry(t.Context())
+	service.MustRegister[adapter.DNSTransportManager](ctx, manager)
+	logger := log.NewNOPFactory()
+	group, err := NewTransport(ctx, logger.Logger(), "group", option.RFResolverGroupDNSServerOptions{Primary: []string{primary.Tag()}})
+	require.NoError(t, err)
+	require.NoError(t, group.Start(adapter.StartStateStart))
+	manager.transports[group.Tag()] = group
+	var bindings []adapter.DNSTransport
+	for _, tag := range []string{"line-1", "line-2"} {
+		binding, err := rfbinding.NewTransport(ctx, logger.Logger(), tag, option.RFIngressBindingDNSServerOptions{LogicalDomain: "proxy.example", Resolver: group.Tag()})
+		require.NoError(t, err)
+		require.NoError(t, binding.Start(adapter.StartStateStart))
+		manager.transports[binding.Tag()] = binding
+		bindings = append(bindings, binding)
+	}
+	router, err := boxdns.NewRouter(ctx, logger, option.DNSOptions{})
+	require.NoError(t, err)
+	router.ResetNetwork()
+	require.Equal(t, 1, primary.resets, "one network change must retire the physical transport only once")
+	for _, binding := range bindings {
+		result, err := binding.Exchange(ctx, question())
+		require.NoError(t, err)
+		require.Len(t, result.Answer, 1)
+	}
+	require.Equal(t, 2, primary.calls)
 }

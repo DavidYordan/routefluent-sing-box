@@ -81,11 +81,8 @@ func (t *Transport) Start(stage adapter.StartStage) error {
 
 func (t *Transport) Close() error { return nil }
 
-func (t *Transport) Reset() {
-	for _, primary := range t.primaries {
-		primary.Reset()
-	}
-}
+// The router resets each registered primary. This group owns no connection.
+func (t *Transport) Reset() {}
 
 func (t *Transport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
 	var failures []error
