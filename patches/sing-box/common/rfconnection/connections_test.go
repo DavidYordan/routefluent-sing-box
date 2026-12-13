@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 )
@@ -15,15 +16,16 @@ func TestEntryObservationCountsTheActualTCPPeerAndKeepsDNSSeparate(t *testing.T)
 	conn := socketPair(t)
 	peer := conn.RemoteAddr().(*net.TCPAddr)
 	failure := &net.OpError{Op: "dial", Net: "tcp", Addr: peer, Err: errors.New("fixture connection refused")}
-	observer.ObserveEntryDial(ctx, nil, failure)
-	observer.ObserveEntryDial(adapter.ContextWithDNSTransportTag(ctx, "resolver"), conn, nil)
+	started := time.Now().Add(-time.Millisecond)
+	observer.ObserveEntryDial(ctx, started, nil, failure)
+	observer.ObserveEntryDial(adapter.ContextWithDNSTransportTag(ctx, "resolver"), started, conn, nil)
 	got := observer.EntryDialSnapshot()
 	if len(got) != 1 || got[0].Completed != 1 || got[0].Connected != 0 || got[0].Latest.Connected || got[0].Latest.PeerPort != uint16(peer.Port) {
 		t.Fatalf("lost exact failed TCP peer: %+v", got)
 	}
-	observer.ObserveEntryDial(ctx, conn, nil)
+	observer.ObserveEntryDial(ctx, started, conn, nil)
 	got = observer.EntryDialSnapshot()
-	if got[0].Completed != 2 || got[0].Connected != 1 || !got[0].Latest.Connected || got[0].Latest.PeerIPv4 != peer.IP.String() {
+	if got[0].Completed != 2 || got[0].Connected != 1 || !got[0].Latest.Connected || got[0].Latest.PeerIPv4 != peer.IP.String() || got[0].Latest.DurationMS < 1 {
 		t.Fatalf("lost actual same-peer connection: %+v", got)
 	}
 }
