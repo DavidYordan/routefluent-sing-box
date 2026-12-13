@@ -19,12 +19,12 @@ func TestEntryObservationCountsTheActualTCPPeerAndKeepsDNSSeparate(t *testing.T)
 	started := time.Now().Add(-time.Millisecond)
 	observer.ObserveEntryDial(ctx, started, nil, failure)
 	observer.ObserveEntryDial(adapter.ContextWithDNSTransportTag(ctx, "resolver"), started, conn, nil)
-	got := observer.EntryDialSnapshot()
+	got := observer.EntryDialSnapshot().Entries
 	if len(got) != 1 || got[0].Completed != 1 || got[0].Connected != 0 || got[0].Latest.Connected || got[0].Latest.PeerPort != uint16(peer.Port) {
 		t.Fatalf("lost exact failed TCP peer: %+v", got)
 	}
 	observer.ObserveEntryDial(ctx, started, conn, nil)
-	got = observer.EntryDialSnapshot()
+	got = observer.EntryDialSnapshot().Entries
 	if got[0].Completed != 2 || got[0].Connected != 1 || !got[0].Latest.Connected || got[0].Latest.PeerIPv4 != peer.IP.String() || got[0].Latest.DurationMS < 1 {
 		t.Fatalf("lost actual same-peer connection: %+v", got)
 	}
