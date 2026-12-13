@@ -39,7 +39,7 @@ FEATURE_RF_ROUTE_CONNECTIONS = "rf_native_route_connections"
 FEATURE_RF_ACTIVITY = "rf_native_business_activity"
 FEATURE_RF_CONNECT_RESULTS = "rf_native_socks5_connect_results"
 FEATURE_RF_DOH_REQUEST_SCOPE = "rf_doh_request_scope"
-PATCHED_SING_BOX_VERSION = "1.14.2-rf-dns.18"
+PATCHED_SING_BOX_VERSION = "1.14.2-rf-dns.19"
 DEFAULT_TAGS = "with_utls with_clash_api"
 
 
@@ -296,7 +296,7 @@ def patch_sing_box(source_dir: Path) -> None:
     replace_once(
         source_dir / "cmd" / "sing-box" / "cmd_run.go",
         "\t\truntimeDebug.FreeOSMemory()\n",
-        "\t\tcloseRFCurrentObserve := startRFCurrentObserve(options.RawMessage, instance.RFConnectionsSnapshot, instance.RFActivitySnapshot, instance.RFConnectResultsSnapshot)\n\t\truntimeDebug.FreeOSMemory()\n",
+        "\t\tcloseRFCurrentObserve := startRFCurrentObserve(options.RawMessage, instance.RFConnectionsSnapshot, instance.RFActivitySnapshot, instance.RFConnectResultsSnapshot, instance.RFEntryDialSnapshot)\n\t\truntimeDebug.FreeOSMemory()\n",
     )
     replace_once(
         source_dir / "cmd" / "sing-box" / "cmd_run.go",
@@ -319,10 +319,21 @@ def patch_sing_box(source_dir: Path) -> None:
     replace_once(source_dir / "common/dialer/default.go", "\treturn &DefaultDialer{\n", "\treturn &DefaultDialer{\n\t\trfConnections: service.FromContext[*rfconnection.Observer](ctx),\n")
     replace_once(
         source_dir / "common/dialer/default.go",
+        "func (d *DefaultDialer) trackConn(ctx context.Context, destination M.Socksaddr, conn net.Conn, err error) (net.Conn, error) {\n",
+        "func (d *DefaultDialer) trackConn(ctx context.Context, destination M.Socksaddr, conn net.Conn, err error) (net.Conn, error) {\n\tif d.rfConnections != nil {\n\t\td.rfConnections.ObserveEntryDial(ctx, conn, err)\n\t}\n",
+    )
+    replace_once(
+        source_dir / "common/dialer/default.go",
+        "\t\t\treturn nil, err\n\t\t}\n\t}\n\tif !fastFallback && !isPrimary {\n",
+        "\t\t\treturn d.trackConn(ctx, address, nil, err)\n\t\t}\n\t}\n\tif !fastFallback && !isPrimary {\n",
+    )
+    replace_once(
+        source_dir / "common/dialer/default.go",
         "\tif d.connectionManager != nil {\n\t\tconn = d.connectionManager.TrackConn(conn)\n",
         "\tif d.rfConnections != nil {\n\t\tconn = d.rfConnections.Track(ctx, conn)\n\t}\n\tif d.connectionManager != nil {\n\t\tconn = d.connectionManager.TrackConn(conn)\n",
     )
     copy_patch_file(source_dir, "common/rfconnection/connections.go")
+    copy_patch_file(source_dir, "common/rfconnection/entry_dial.go")
     copy_patch_file(source_dir, "common/rfconnection/connections_test.go")
     copy_patch_file(source_dir, "rf_connections.go")
     replace_once(
@@ -612,6 +623,7 @@ def build(args: argparse.Namespace) -> None:
         "patch_id": PATCH_ID,
         "features": [
             FEATURE_RF_NATIVE_CURRENT,
+            "rf_native_entry_dials",
             FEATURE_RF_ROUTE_CONNECTIONS,
             FEATURE_RF_ACTIVITY,
             FEATURE_RF_CONNECT_RESULTS,

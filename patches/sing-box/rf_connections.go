@@ -15,6 +15,14 @@ func (s *Box) RFConnectionsSnapshot() []rfconnection.Connection {
 	return observer.Snapshot()
 }
 
+func (s *Box) RFEntryDialSnapshot() []rfconnection.EntryDials {
+	observer := service.FromContext[*rfconnection.Observer](s.ctx)
+	if observer == nil {
+		return []rfconnection.EntryDials{}
+	}
+	return observer.EntryDialSnapshot()
+}
+
 func (s *Box) RFActivitySnapshot() (trafficcontrol.RFActivity, error) {
 	manager := service.PtrFromContext[trafficcontrol.Manager](s.ctx)
 	if manager == nil {

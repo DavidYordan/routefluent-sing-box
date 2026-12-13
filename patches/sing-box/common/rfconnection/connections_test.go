@@ -2,11 +2,31 @@ package rfconnection
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 
 	"github.com/sagernet/sing-box/adapter"
 )
+
+func TestEntryObservationCountsTheActualTCPPeerAndKeepsDNSSeparate(t *testing.T) {
+	observer := New()
+	ctx := adapter.WithContext(t.Context(), &adapter.InboundContext{Outbound: "entry"})
+	conn := socketPair(t)
+	peer := conn.RemoteAddr().(*net.TCPAddr)
+	failure := &net.OpError{Op: "dial", Net: "tcp", Addr: peer, Err: errors.New("fixture connection refused")}
+	observer.ObserveEntryDial(ctx, nil, failure)
+	observer.ObserveEntryDial(adapter.ContextWithDNSTransportTag(ctx, "resolver"), conn, nil)
+	got := observer.EntryDialSnapshot()
+	if len(got) != 1 || got[0].Completed != 1 || got[0].Connected != 0 || got[0].Latest.Connected || got[0].Latest.PeerPort != uint16(peer.Port) {
+		t.Fatalf("lost exact failed TCP peer: %+v", got)
+	}
+	observer.ObserveEntryDial(ctx, conn, nil)
+	got = observer.EntryDialSnapshot()
+	if got[0].Completed != 2 || got[0].Connected != 1 || !got[0].Latest.Connected || got[0].Latest.PeerIPv4 != peer.IP.String() {
+		t.Fatalf("lost actual same-peer connection: %+v", got)
+	}
+}
 
 func socketPair(t *testing.T) net.Conn {
 	t.Helper()

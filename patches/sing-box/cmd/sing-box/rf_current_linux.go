@@ -38,7 +38,7 @@ func rfCurrentContext(ctx context.Context) context.Context {
 
 // Called only after this instance's native Start succeeds. Failure is an
 // observation error and never changes the already-running business instance.
-func startRFCurrentObserve(raw []byte, connections func() []rfconnection.Connection, activity func() (trafficcontrol.RFActivity, error), connectResults func() (rfconnection.ConnectResults, error)) func() {
+func startRFCurrentObserve(raw []byte, connections func() []rfconnection.Connection, activity func() (trafficcontrol.RFActivity, error), connectResults func() (rfconnection.ConnectResults, error), entryDials func() []rfconnection.EntryDials) func() {
 	if !rfObserveCurrent {
 		return func() {}
 	}
@@ -71,7 +71,7 @@ func startRFCurrentObserve(raw []byte, connections func() []rfconnection.Connect
 				http.Error(w, "root peer required", http.StatusForbidden)
 				return
 			}
-			if (r.URL.Path != "/v1/current" && r.URL.Path != "/v1/connections" && r.URL.Path != "/v1/activity" && r.URL.Path != "/v1/connect-results") || r.URL.RawQuery != "" {
+			if (r.URL.Path != "/v1/current" && r.URL.Path != "/v1/connections" && r.URL.Path != "/v1/activity" && r.URL.Path != "/v1/connect-results" && r.URL.Path != "/v1/entry-dials") || r.URL.RawQuery != "" {
 				http.NotFound(w, r)
 				return
 			}
@@ -83,6 +83,13 @@ func startRFCurrentObserve(raw []byte, connections func() []rfconnection.Connect
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("X-Rf-Native-Pid", strconv.Itoa(pid))
 			w.Header().Set("X-Rf-Config-Sha256", hex.EncodeToString(digest[:]))
+			if r.URL.Path == "/v1/entry-dials" {
+				_ = json.NewEncoder(w).Encode(struct {
+					Schema  string                    `json:"schema"`
+					Entries []rfconnection.EntryDials `json:"entries"`
+				}{Schema: "rf.native_entry_dials.v1", Entries: entryDials()})
+				return
+			}
 			if r.URL.Path == "/v1/connect-results" {
 				value, err := connectResults()
 				if err != nil {

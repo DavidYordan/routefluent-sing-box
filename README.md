@@ -17,7 +17,7 @@ RF 的受控制品构建仓库。它以固定的上游 sing-box 版本为基线�
 | sing-box | `v1.14.2` / `af6e64c3b69e6132ebaee0e1a3d24e93903f6709` |
 | sing-anytls（上游依赖） | `v0.0.11` / `130d2e61b8895727bfed4942c535e91b246a9603` |
 | RF patch id | `rf-doh-message-scope-v1` |
-| 版本名 | `1.14.2-rf-dns.18` |
+| 版本名 | `1.14.2-rf-dns.19` |
 | 默认 build tags | `with_utls with_clash_api` |
 | 目标 | `linux/amd64`, `CGO_ENABLED=0` |
 
@@ -44,6 +44,8 @@ Linux 的 `run --rf-observe-current` 在原生实例成功启动后，为自身 
 这些字节可能含线路秘密，只供本机 root 消费；不得进入公开管理 API、日志或检测简报。绑定／服务失败只记录观察错误，不否决原生业务实例。批量及常驻完整路径检测的私有 worker 同样带该开关，供本机 Agent 按独有出站标签投影采样期间实际 TCP 对端；公开结果只含检测 PID／配置摘要／时间与对端，不带配置字节。普通控制加速器及其它临时 worker 不带该开关，不建立此入口。
 
 同一入口的 `GET /v1/connections` 返回 `rf.native_connections.v1`，沿用相同 PID／配置 SHA 响应头。`connections` 每项保存 `outbound_tag`、`peer_ipv4`、`peer_port` 和 `count`：事实取自本实例成功拨号的实际 TCP socket，按出站标签与对端分组，多 IP 并列。DNS transport 不取得业务出站归属；经其它出站转发的上层跳不借用底层对端。
+
+`GET /v1/entry-dials` 使用同一 root 入口，返回 `rf.native_entry_dials.v1`。各出站标签保留实际 IPv4 TCP 完成数、成功数和最后一次拨号的对端、时间及结果。观察在原生 socket 拨号处取得，跳过 DNS 拨号和调用方取消。两个快照之间的新事件可帮助检测进程定位路由入口故障。数据随该原生实例退役，原拨号、重试与转发行为由原消费者执行。
 
 顶层可选 `rf_route_connections` 原样携带编译器为各末跳出站标签冻结的有序资产 `{id,fingerprint}` 引用。该字段是被动 JSON 输入，native 转发、拨号和启动不读取其内容或以其可用性取得资格；root 输入观察随实际加载字节公开它。本机 Agent 从同一快照投影已知引用，缺失或损坏只使对应身份未知并留下观察错误，不查后来中心目录补值，也不阻止完整代理路径采样。
 
