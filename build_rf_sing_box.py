@@ -39,7 +39,7 @@ FEATURE_RF_ROUTE_CONNECTIONS = "rf_native_route_connections"
 FEATURE_RF_ACTIVITY = "rf_native_business_activity"
 FEATURE_RF_CONNECT_RESULTS = "rf_native_socks5_connect_results"
 FEATURE_RF_DOH_REQUEST_SCOPE = "rf_doh_request_scope"
-PATCHED_SING_BOX_VERSION = "1.14.2-rf-dns.19"
+PATCHED_SING_BOX_VERSION = "1.14.2-rf-dns.20"
 DEFAULT_TAGS = "with_utls with_clash_api"
 
 
@@ -319,13 +319,42 @@ def patch_sing_box(source_dir: Path) -> None:
     replace_once(source_dir / "common/dialer/default.go", "\treturn &DefaultDialer{\n", "\treturn &DefaultDialer{\n\t\trfConnections: service.FromContext[*rfconnection.Observer](ctx),\n")
     replace_once(
         source_dir / "common/dialer/default.go",
+        "\tif d.networkStrategy == nil {\n\t\tconn, err := listener.ListenNetworkNamespace[net.Conn]",
+        "\tif d.networkStrategy == nil {\n\t\trfStarted := time.Now()\n\t\tconn, err := listener.ListenNetworkNamespace[net.Conn]",
+    )
+    replace_once(
+        source_dir / "common/dialer/default.go",
+        "\tvar dialer net.Dialer\n\tif N.NetworkName(network) == N.NetworkTCP {\n",
+        "\trfStarted := time.Now()\n\tvar dialer net.Dialer\n\tif N.NetworkName(network) == N.NetworkTCP {\n",
+    )
+    replace_once(source_dir / "common/dialer/default.go", "return d.trackConn(ctx, address, conn, err)", "return d.trackConn(ctx, address, conn, err, rfStarted)")
+    replace_once(source_dir / "common/dialer/default.go", "return d.trackConn(ctx, address, conn, nil)", "return d.trackConn(ctx, address, conn, nil, rfStarted)")
+    replace_once(source_dir / "common/dialer/detour.go", '"github.com/sagernet/sing-box/adapter"', '"github.com/sagernet/sing-box/adapter"\n\t"github.com/sagernet/sing-box/common/rfconnection"')
+    replace_once(
+        source_dir / "common/dialer/detour.go",
+        "\treturn dialer.DialContext(ctx, network, destination)\n",
+        "\treturn dialer.DialContext(rfconnection.WithDetourDial(ctx, d.detour, destination), network, destination)\n",
+    )
+    replace_once(source_dir / "protocol/anytls/outbound.go", '"github.com/sagernet/sing-box/common/dialer"', '"github.com/sagernet/sing-box/common/dialer"\n\t"github.com/sagernet/sing-box/common/rfconnection"')
+    replace_once(source_dir / "protocol/anytls/outbound.go", '\t"os"\n', '\t"os"\n\t"time"\n')
+    replace_once(
+        source_dir / "protocol/anytls/outbound.go",
+        "\th.rewriteClientMetadata(conn)\n\terr = M.SocksaddrSerializer.WriteAddrPort(conn, destination)\n",
+        "\th.rewriteClientMetadata(conn)\n"
+        "\tif stream, ok := conn.(interface{ SetRFOpenReport(func(bool, time.Time)) }); ok {\n"
+        "\t\tif report := rfconnection.DetourDialReport(ctx, h.Tag(), destination); report != nil {\n"
+        "\t\t\tstream.SetRFOpenReport(report)\n\t\t}\n\t}\n"
+        "\terr = M.SocksaddrSerializer.WriteAddrPort(conn, destination)\n",
+    )
+    replace_once(
+        source_dir / "common/dialer/default.go",
         "func (d *DefaultDialer) trackConn(ctx context.Context, destination M.Socksaddr, conn net.Conn, err error) (net.Conn, error) {\n",
-        "func (d *DefaultDialer) trackConn(ctx context.Context, destination M.Socksaddr, conn net.Conn, err error) (net.Conn, error) {\n\tif d.rfConnections != nil {\n\t\td.rfConnections.ObserveEntryDial(ctx, conn, err)\n\t}\n",
+        "func (d *DefaultDialer) trackConn(ctx context.Context, destination M.Socksaddr, conn net.Conn, err error, rfStarted time.Time) (net.Conn, error) {\n\tif d.rfConnections != nil {\n\t\td.rfConnections.ObserveEntryDial(ctx, rfStarted, conn, err)\n\t}\n",
     )
     replace_once(
         source_dir / "common/dialer/default.go",
         "\t\t\treturn nil, err\n\t\t}\n\t}\n\tif !fastFallback && !isPrimary {\n",
-        "\t\t\treturn d.trackConn(ctx, address, nil, err)\n\t\t}\n\t}\n\tif !fastFallback && !isPrimary {\n",
+        "\t\t\treturn d.trackConn(ctx, address, nil, err, rfStarted)\n\t\t}\n\t}\n\tif !fastFallback && !isPrimary {\n",
     )
     replace_once(
         source_dir / "common/dialer/default.go",
@@ -554,6 +583,37 @@ def verify_sing_anytls_dependency(sing_box_dir: Path, sing_anytls_dir: Path) -> 
         )
 
 
+def patch_sing_anytls(sing_anytls_dir: Path) -> None:
+    stream = sing_anytls_dir / "session/stream.go"
+    replace_once(stream, '\t"sync"\n', '\t"sync"\n\t"sync/atomic"\n')
+    replace_once(stream, "\treportOnce sync.Once\n", "\treportOnce sync.Once\n\trfOpenReport atomic.Pointer[func(bool, time.Time)]\n")
+    replace_once(
+        stream,
+        "// Read implements net.Conn\n",
+        "func (s *Stream) SetRFOpenReport(report func(bool, time.Time)) {\n\ts.rfOpenReport.Store(&report)\n}\n\n"
+        "func (s *Stream) rfReportOpen(accepted bool) {\n"
+        "\tif report := s.rfOpenReport.Swap(nil); report != nil {\n\t\t(*report)(accepted, time.Now())\n\t}\n}\n\n"
+        "// Read implements net.Conn\n",
+    )
+    for signature in ("func (s *Stream) closeLocally() {\n", "func (s *Stream) closeWithError(err error) error {\n"):
+        replace_once(stream, signature, signature + "\ts.rfOpenReport.Store(nil)\n")
+
+    session = sing_anytls_dir / "session/session.go"
+    replace_once(
+        session,
+        "\t\t\t\ts.synDoneLock.Unlock()\n\t\t\t\tif hdr.Length() > 0 {\n",
+        "\t\t\t\ts.synDoneLock.Unlock()\n"
+        "\t\t\t\ts.streamLock.RLock()\n\t\t\t\tstream := s.streams[sid]\n\t\t\t\ts.streamLock.RUnlock()\n"
+        "\t\t\t\tif hdr.Length() == 0 && stream != nil {\n\t\t\t\t\tstream.rfReportOpen(true)\n\t\t\t\t}\n"
+        "\t\t\t\tif hdr.Length() > 0 {\n",
+    )
+    replace_once(
+        session,
+        "\t\t\t\t\t// report error\n\t\t\t\t\ts.streamLock.RLock()\n\t\t\t\t\tstream, ok := s.streams[sid]\n\t\t\t\t\ts.streamLock.RUnlock()\n\t\t\t\t\tif ok {\n",
+        "\t\t\t\t\tif stream != nil {\n\t\t\t\t\t\tstream.rfReportOpen(false)\n",
+    )
+
+
 def build(args: argparse.Namespace) -> None:
     workdir = Path(args.workdir).resolve()
     src_root = workdir / "src"
@@ -564,9 +624,17 @@ def build(args: argparse.Namespace) -> None:
     clone_exact(SING_ANYTLS_REPO, SING_ANYTLS_VERSION, SING_ANYTLS_COMMIT, sing_anytls_dir)
     verify_sing_anytls_dependency(sing_box_dir, sing_anytls_dir)
     patch_sing_box(sing_box_dir)
+    patch_sing_anytls(sing_anytls_dir)
 
     go = require_tool("go")
+    run([go, "mod", "edit", f"-replace=github.com/anytls/sing-anytls={sing_anytls_dir}"], cwd=sing_box_dir)
     gofmt_files([
+        sing_anytls_dir / "session" / "stream.go",
+        sing_anytls_dir / "session" / "session.go",
+        sing_box_dir / "common" / "dialer" / "default.go",
+        sing_box_dir / "common" / "dialer" / "detour.go",
+        sing_box_dir / "protocol" / "anytls" / "outbound.go",
+        sing_box_dir / "common" / "rfconnection" / "entry_dial.go",
         sing_box_dir / "common" / "tls" / "std_client.go",
         sing_box_dir / "common" / "tls" / "utls_client.go",
         sing_box_dir / "common" / "tls" / "rf_client_session_test.go",
@@ -624,6 +692,7 @@ def build(args: argparse.Namespace) -> None:
         "features": [
             FEATURE_RF_NATIVE_CURRENT,
             "rf_native_entry_dials",
+            "rf_native_anytls_detour_dials",
             FEATURE_RF_ROUTE_CONNECTIONS,
             FEATURE_RF_ACTIVITY,
             FEATURE_RF_CONNECT_RESULTS,

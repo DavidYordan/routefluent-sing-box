@@ -15,10 +15,10 @@ func (s *Box) RFConnectionsSnapshot() []rfconnection.Connection {
 	return observer.Snapshot()
 }
 
-func (s *Box) RFEntryDialSnapshot() []rfconnection.EntryDials {
+func (s *Box) RFEntryDialSnapshot() rfconnection.EntryDialSnapshot {
 	observer := service.FromContext[*rfconnection.Observer](s.ctx)
 	if observer == nil {
-		return []rfconnection.EntryDials{}
+		return rfconnection.EntryDialSnapshot{Schema: "rf.native_entry_dials.v1", Entries: []rfconnection.EntryDials{}}
 	}
 	return observer.EntryDialSnapshot()
 }

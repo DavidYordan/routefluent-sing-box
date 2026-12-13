@@ -29,14 +29,15 @@ type peer struct {
 // Observer belongs to one native instance. Peers follow owned sockets;
 // configured CONNECT selections retain only their aggregate completion facts.
 type Observer struct {
-	mu         sync.Mutex
-	peers      map[peer]int
-	connects   map[string]*ConnectResult
-	entryDials map[string]EntryDials
+	mu          sync.Mutex
+	peers       map[peer]int
+	connects    map[string]*ConnectResult
+	entryDials  map[string]EntryDials
+	detourDials map[string]DetourDials
 }
 
 func New() *Observer {
-	return &Observer{peers: make(map[peer]int), connects: make(map[string]*ConnectResult), entryDials: make(map[string]EntryDials)}
+	return &Observer{peers: make(map[peer]int), connects: make(map[string]*ConnectResult), entryDials: make(map[string]EntryDials), detourDials: make(map[string]DetourDials)}
 }
 
 func (o *Observer) Track(ctx context.Context, conn net.Conn) net.Conn {
